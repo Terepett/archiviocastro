@@ -1,16 +1,376 @@
 ---
+import Airtable from 'airtable';
 
+// Configura Airtable
+const base = new Airtable({
+  apiKey: import.meta.env.PUBLIC_AIRTABLE_API_KEY
+}).base(import.meta.env.PUBLIC_AIRTABLE_BASE_ID);
+
+// Recupera i dati
+let items = [];
+try {
+  const records = await base(import.meta.env.PUBLIC_AIRTABLE_TABLE_NAME)
+    .select({ maxRecords: 100 })
+    .all();
+ 
+  items = records.map(record => ({
+    id: record.id,
+    titolo: record.fields.Titolo,
+    autore: record.fields.Autore,
+    anno: record.fields.Anno,
+    editore: record.fields.Editore,
+    luogo: record.fields["Luogo di pubblicazione"],
+    formato: record.fields.Formato,
+    tiratura: record.fields.Tiratura,
+    pagine: record.fields.Pagine,
+    image: record.fields.Immagini?.[0]?.url,
+  }));
+} catch (error) {
+  console.error('Errore caricamento dati:', error);
+}
+
+const titolo = "BOOK AS ARTWORK";
 ---
 
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<meta name="viewport" content="width=device-width" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
-	</head>
-	<body>
-		<h1>Astro</h1>
-	</body>
+<style>
+  /* --- Impostazioni Globali --- */
+  body {
+    background-color: #585858;
+    font-family: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', 'Courier New', monospace;
+    color: #00ff1a;
+    margin: 0;
+    padding: 2rem 3rem;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* --- Header e Titoli --- */
+  .header-container {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 2rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+  }
+  .header-content { flex-grow: 1; }
+  h1 {
+    font-size: 1.2rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    text-align: left;
+    border-bottom: 1px solid #00ff1a;
+    padding-bottom: 0.5rem;
+    margin: 0;
+  }
+  
+  /* --- Stile Contatore Aggiornato --- */
+  p.item-count {
+    text-align: left;
+    font-size: 1rem;
+    color: #ffffff; /* ✨ CORRETTO: Testo "Elementi trovati" bianco */
+    margin-top: 1rem;
+    margin-bottom: 3rem;
+  }
+
+  /* Stile "schedario" per il numero */
+  #item-count-value {
+    display: inline-block;
+    background-color: #000000; /* Sfondo nero */
+    color: #00ff1a; /* Testo verde */
+    padding: 0.2em 0.5em;
+    border-radius: 3px;
+    font-weight: bold;
+    margin-left: 0.5em;
+    min-width: 2ch;
+    text-align: center;
+    transition: transform 0.2s ease;
+  }
+
+  /* Animazione "tick" quando il numero si aggiorna */
+  @keyframes tick-up {
+    0% { transform: translateY(0); opacity: 1; }
+    50% { transform: translateY(-50%); opacity: 0; }
+    51% { transform: translateY(50%); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+
+  /* Classe da applicare per avviare l'animazione */
+  #item-count-value.updated {
+    animation: tick-up 0.6s ease-in-out;
+  }
+
+  /* --- Griglia e Card --- */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 3rem 2rem; }
+  .card { display: flex; flex-direction: column; height: 100%; }
+  .card-link { text-decoration: none; color: inherit; display: block; }
+  .card-link:hover h3 { text-decoration: underline; }
+  .card__image-container { width: 100%; aspect-ratio: 4 / 3; margin-bottom: 1rem; background-color: #f0f0f0; }
+  .card__image-container img { width: 100%; height: 100%; object-fit: cover; }
+  .card h3 { font-size: 1rem; font-weight: 500; margin: 0 0 0.5rem 0; line-height: 1.4; }
+  .card h4 { font-size: 1rem; font-weight: 400; color: #ffffff; margin: 0 0 1rem 0; line-height: 1.4; }
+  .card .meta { margin-top: auto; font-size: 0.9rem; line-height: 1.5; color: #ffffff; }
+  .card .meta p { text-align: left; margin: 0; }
+  .card .meta strong { font-weight: 400; color: #b1b1b1; margin-right: 0.5em; }
+  
+  /* --- Stili Modale e Form --- */
+  .open-modal-btn { background: none; border: none; color: #00ff1a; font-family: inherit; font-size: 1rem; cursor: pointer; font-weight: 500; text-decoration: underline; padding: 0; flex-shrink: 0; }
+  
+  .modal-overlay {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background-color: rgba(17, 17, 17, 0.85);
+    display: none; justify-content: center; align-items: center;
+    z-index: 1000;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .modal-overlay.is-visible { display: flex; }
+  
+  .modal-content { position: relative; max-width: 450px; width: 90%; max-height: 90vh; overflow-y: auto; }
+  
+  .contribute-form { padding: 0; border: none; background-color: transparent; }
+  
+  .close-modal-btn {
+    position: absolute; top: -15px; right: -10px;
+    background: none; border: none; color: #ffffff;
+    font-size: 2.5rem; line-height: 1; cursor: pointer;
+    font-weight: 300; text-shadow: 0 0 5px rgba(0,0,0,0.5);
+  }
+  
+  .form-group { margin-bottom: 1rem; }
+  .form-group label { display: block; margin-bottom: 0.5rem; }
+  .form-group input, .form-group textarea {
+    width: 100%; background-color: #333; color: #00ff1a;
+    border: 1px solid #00ff1a; padding: 0.5rem; box-sizing: border-box;
+  }
+  .form-group small { display: block; margin-top: 0.5rem; color: #b1b1b1; }
+  
+  .submit-btn {
+    background-color: #00ff1a; color: #111; border: none;
+    padding: 0.75rem 1.5rem; cursor: pointer; text-transform: uppercase;
+  }
+  
+  .form-message { margin-top: 1rem; }
+  .form-message.success { color: #00ff1a; }
+  .form-message.error { color: #ff4d4d; }
+</style>
+
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="generator" content={Astro.generator} />
+    <title>Astro</title>
+  </head>
+  <body>
+
+    <div class="header-container">
+      <div class="header-content">
+        <h1>{titolo}</h1>
+        <p class="item-count">Elementi trovati: <span id="item-count-value">{items.length}</span></p>
+      </div>
+      <button type="button" class="open-modal-btn">Vuoi contribuire all'archivio?</button>
+    </div>
+   
+    <div id="contribute-modal" class="modal-overlay">
+      <div class="modal-content">
+        <button type="button" class="close-modal-btn" aria-label="Chiudi finestra">&times;</button>
+        <form id="contribute-form" class="contribute-form">
+          <div class="form-group">
+            <label for="titolo-form">TITOLO *</label>
+            <textarea id="titolo-form" name="titolo" rows="2" required></textarea>
+          </div>
+          <div class="form-group">
+            <label for="autore-form">AUTORE *</label>
+            <textarea id="autore-form" name="autore" rows="2" required></textarea>
+          </div>
+          <div class="form-group">
+            <label for="anno-form">ANNO *</label>
+            <input type="number" id="anno-form" name="anno" placeholder="Es. 2023" required>
+          </div>
+          <hr>
+          <p style="color: #b1b1b1; text-align: left; margin-bottom: 1rem;">(optional)</p>
+          <div class="form-group">
+            <label for="editore-form">Editore</label>
+            <input type="text" id="editore-form" name="editore">
+          </div>
+          <div class="form-group">
+            <label for="luogo-form">Luogo di pubblicazione</label>
+            <input type="text" id="luogo-form" name="luogo">
+          </div>
+          <div class="form-group">
+            <label for="formato-form">Formato</label>
+            <input type="text" id="formato-form" name="formato" placeholder="Es. 24 x 30 cm">
+          </div>
+          <div class="form-group">
+            <label for="tiratura-form">Tiratura</label>
+            <input type="text" id="tiratura-form" name="tiratura">
+          </div>
+          <div class="form-group">
+            <label for="pagine-form">Pagine</label>
+            <input type="number" id="pagine-form" name="pagine">
+          </div>
+          <div class="form-group">
+            <label for="image-url-form">URL Immagine</label>
+            <input type="url" id="image-url-form" name="imageUrl" placeholder="https://esempio.com/immagine.jpg">
+            <small>Inserisci il link di un'immagine già online.</small>
+          </div>
+          <button type="submit" class="submit-btn">Invia contributo</button>
+          <div id="form-message" class="form-message" style="display: none;"></div>
+        </form>
+      </div>
+    </div>
+
+    <div class="grid">
+      {items.map(item => (
+        <a href={`/dettaglio/${item.id}`} class="card-link">
+          <div class="card">
+            <div class="card__image-container">
+              {item.image && <img src={item.image} alt={`Copertina di ${item.titolo}`} />}
+            </div>
+            <h3>{item.titolo}</h3>
+            {item.autore && <h4>{item.autore}</h4>}
+            <div class="meta">
+              {item.editore && <p><strong>Editore:</strong> {item.editore}</p>}
+              {item.luogo && <p><strong>Luogo:</strong> {item.luogo}</p>}
+              {item.anno && <p><strong>Anno:</strong> {item.anno}</p>}
+              {item.formato && <p><strong>Formato:</strong> {item.formato}</p>}
+              {item.tiratura && <p><strong>Tiratura:</strong> {item.tiratura}</p>}
+              {item.pagine && <p><strong>Pagine:</strong> {item.pagine}</p>}
+            </div>
+          </div>
+        </a>
+      ))}
+    </div>
+
+    <script>
+      // Script per gestire l'apertura e la chiusura del modale
+      document.addEventListener('DOMContentLoaded', () => {
+        const modal = document.getElementById('contribute-modal');
+        const openBtn = document.querySelector('.open-modal-btn');
+        const closeBtn = document.querySelector('.close-modal-btn');
+        const openModal = () => modal.classList.add('is-visible');
+        const closeModal = () => modal.classList.remove('is-visible');
+        openBtn.addEventListener('click', openModal);
+        closeBtn.addEventListener('click', closeModal);
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) closeModal();
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && modal.classList.contains('is-visible')) closeModal();
+        });
+      });
+
+      // 👇 Script per l'invio del form con aggiornamento dinamico
+      document.getElementById('contribute-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const submitBtn = e.target.querySelector('.submit-btn');
+        const messageDiv = document.getElementById('form-message');
+        const form = e.target;
+        
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Invio in corso...';
+        messageDiv.style.display = 'none'; 
+        messageDiv.textContent = '';
+        
+        const formData = {
+          "Titolo": form.elements.titolo.value,
+          "Autore": form.elements.autore.value,
+          "Anno": Number(form.elements.anno.value),
+          "Editore": form.elements.editore.value,
+          "Luogo di pubblicazione": form.elements.luogo.value,
+          "Formato": form.elements.formato.value,
+          "Tiratura": form.elements.tiratura.value,
+          "Pagine": Number(form.elements.pagine.value) || null,
+        };
+        
+        const imageUrl = form.elements.imageUrl.value.trim();
+        if (imageUrl) {
+          formData.Immagini = [{ url: imageUrl }];
+        }
+        
+        let response; // Dichiara la variabile response qui per averla nello scope del finally
+        try {
+          response = await fetch(`https://api.airtable.com/v0/${import.meta.env.PUBLIC_AIRTABLE_BASE_ID}/${import.meta.env.PUBLIC_AIRTABLE_TABLE_NAME}`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${import.meta.env.PUBLIC_AIRTABLE_API_KEY}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ fields: formData })
+          });
+          
+          const responseData = await response.json();
+          
+          if (response.ok) {
+            messageDiv.style.display = 'block';
+            messageDiv.textContent = '✅ Contributo aggiunto!';
+            messageDiv.className = 'form-message success';
+            form.reset();
+            
+            // --- LOGICA DI AGGIORNAMENTO DINAMICO ---
+
+            // 1. Aggiorna il contatore con animazione
+            const countElement = document.getElementById('item-count-value');
+            if (countElement) {
+              let currentCount = parseInt(countElement.textContent, 10);
+              countElement.textContent = currentCount + 1;
+              countElement.classList.add('updated');
+              countElement.addEventListener('animationend', () => {
+                countElement.classList.remove('updated');
+              }, { once: true });
+            }
+
+            // 2. Aggiungi la nuova card alla griglia
+            const newRecord = responseData;
+            const grid = document.querySelector('.grid');
+            if (newRecord && grid) {
+              const newCard = document.createElement('a');
+              newCard.href = `/dettaglio/${newRecord.id}`;
+              newCard.className = 'card-link';
+              newCard.style.opacity = 0; // Nascosto per effetto fade-in
+              
+              newCard.innerHTML = `
+                <div class="card">
+                  <div class="card__image-container">
+                    ${newRecord.fields.Immagini ? `<img src="${newRecord.fields.Immagini[0].url}" alt="Copertina di ${newRecord.fields.Titolo}" />` : ''}
+                  </div>
+                  <h3>${newRecord.fields.Titolo || ''}</h3>
+                  <h4>${newRecord.fields.Autore || ''}</h4>
+                  <div class="meta">
+                    ${newRecord.fields.Editore ? `<p><strong>Editore:</strong> ${newRecord.fields.Editore}</p>` : ''}
+                    ${newRecord.fields['Luogo di pubblicazione'] ? `<p><strong>Luogo:</strong> ${newRecord.fields['Luogo di pubblicazione']}</p>` : ''}
+                    ${newRecord.fields.Anno ? `<p><strong>Anno:</strong> ${newRecord.fields.Anno}</p>` : ''}
+                  </div>
+                </div>
+              `;
+              grid.prepend(newCard); // Aggiunge la nuova card all'inizio della griglia
+              setTimeout(() => newCard.style.opacity = 1, 100); 
+            }
+
+            // 3. Chiudi il modale
+            setTimeout(() => {
+              document.getElementById('contribute-modal').classList.remove('is-visible');
+            }, 1500);
+
+          } else {
+            throw new Error(responseData.error?.message || 'Errore sconosciuto');
+          }
+        } catch (error) {
+          messageDiv.style.display = 'block';
+          messageDiv.textContent = `❌ Errore: ${error.message}`;
+          messageDiv.className = 'form-message error';
+        } finally {
+          const wasSuccessful = response && response.ok;
+          if (!wasSuccessful) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Invia contributo';
+          }
+        }
+      });
+    </script>
+  </body>
 </html>
